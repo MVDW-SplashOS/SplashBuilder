@@ -96,3 +96,42 @@ build_arch: amd64
 #     - bootloader: the SplashBootManager edition (LinuxBoot-style boot manager,
 #       molecule + kexec/efibootmgr/rust; no systemd, no initramfs, no GRUB).
 build_edition: desktop
+
+
+#############################
+#                           #
+#      UPDATE SECTION       #
+#                           #
+#############################
+
+# Publish a finished desktop build as a system update (mkupdate.sh): the
+# full root image plus patches from the previous images, which the Settings
+# app downloads (https://syspkg.splashos.com/update/<VERSION_ID>/latest.json).
+update_publish: false
+
+# Local copy of the update tree; patches are made from the images kept here.
+update_repo: ./updates
+
+# Patches from this many previous images, and images kept (locally and on
+# the server). update_keep must be more than update_patches.
+update_patches: 2
+update_keep: 3
+
+# Release notes shown in Settings (optional).
+update_notes: ""
+
+update_push:
+  # Where the update goes once it is made:
+  #   - none : keep it in update_repo only
+  #   - sftp : upload it to an SFTP server (key authentication)
+  type: "none"
+
+  # SFTP options, ignored unless type is sftp. path is the server's update
+  # directory (the <VERSION_ID>/ folders go in it). keyfile is a private
+  # key; the server must already be in known_hosts of the user running sudo.
+  sftp:
+    host: ""
+    port: "22"
+    username: ""
+    keyfile: ""
+    path: ""

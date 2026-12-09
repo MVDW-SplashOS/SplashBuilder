@@ -165,3 +165,8 @@ fi
 separator
 echo "SplashOS has been fully build!"
 
+# config.yml UPDATE SECTION: image + patches for the Settings updater,
+# pushed to the update server when update_push is set
+source ./SplashBuilder/publish_update.sh
+publish_update
+
