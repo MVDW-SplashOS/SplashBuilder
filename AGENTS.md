@@ -121,6 +121,45 @@ target partition (`core_build.sh`, `config.yml`, `edition-sources.yml`,
 `.build_state` and `.build_logs` are kept: the state file makes further reruns
 print "Build already complete" instead of wiping the partition.
 
+## Incremental builds (`run.sh update`)
+
+Every build writes a plan before the task loop
+(`SplashBuilder/utils/build_plan.py plan` -> `$splash_partition_root/.build_plan`,
+one line per task: top index, chroot index or `-`, `run|skip`, track, key,
+fingerprint). After a task succeeds `core_build.sh` stores its fingerprint
+in `.build_db/fp/<key>`; for chroot tasks it also merges every path the task
+created or changed (`find / -xdev -cnewer <stamp>`, build dirs pruned) into
+`.build_db/files/<key>`.
+
+- Keys: `<package>.<buildmode>.<n>` (n = occurrence), `custom.<md5>.<n>`,
+  `setup_chroot.<n>`, `toolchain.<top index>.0` for the host part before
+  the first chroot section. Inserting a task does not shift the keys.
+- Fingerprint of a compile task: md5 of its edition entry + package
+  version + md5 of `sources/<pkg>-<ver>.tar.xz` (the repacked tarball
+  carries the BuildScripts manifest and scripts, so script changes count).
+- `core_build.sh update`: rebuilds compile tasks whose fingerprint changed
+  (or `SPLASH_UPDATE_FORCE` keys), uninstalls packages that left the
+  edition (their files that no remaining task also wrote, never the
+  `PROTECTED` system files; empty dirs after), drops records of custom
+  tasks that no longer exist, and re-runs custom tasks that changed or come
+  after the first rebuilt task (all of them when something was
+  uninstalled). Toolchain or `setup_chroot` changes exit with "full rebuild
+  needed". Exit codes of the planner: 3 full rebuild, 4 up to date.
+- A rebuilt task keeps its old file list (merged): cmake skips up-to-date
+  files, so "not written this time" does not mean stale. Files a new
+  version no longer installs stay until the package is removed.
+- `run.sh update` then runs `utils/libcheck.sh` (ldd over /usr in the
+  chroot) and compares with `.build_db/broken-libs.txt`, the baseline
+  recorded after the last full build/update. Owners of newly broken files
+  are force-rebuilt, at most two extra rounds.
+- Custom tasks must therefore stay idempotent (they already must for
+  recovery). Never put a non-repeatable step in one.
+- `.build_db`, `.build_plan*` survive like `.build_state`; `reset_enviroment.sh`
+  removes them for a fresh build; mkiso/mkupdate exclude `.build_*`.
+- Test: `sudo tests/incremental-test.sh [SCRATCH]` (overlay of the host
+  root as the chroot target, fake packages: fresh, update with
+  changed/removed/added package, up to date, forced key, toolchain change).
+
 ## Edition chaining via parentconfig
 
 Edition configs can inherit from a parent (`molecule` ← `distro` ←

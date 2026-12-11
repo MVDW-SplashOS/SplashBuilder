@@ -23,6 +23,27 @@ Now we run the build script to fully build SplashOS automatically
 
 🎉 You have now fully build SplashOS.
 
+### 🔁 Rebuilding only what changed
+
+After a finished build, an edition or BuildScripts change does not need a
+full rebuild:
+```sh
+sudo ./run.sh update --dry-run   # show what would be rebuilt / uninstalled
+sudo ./run.sh update             # do it
+sudo ./run.sh update --force gtk4.1.0   # also rebuild a package (key = <package>.<buildmode>.<n>)
+```
+Both `./run.sh` and `./run.sh update` take `--skip-package-check` (use the
+cached source packages, only download missing ones; also `download_check:
+false` in config.yml) and `--skip-libcheck` (no shared-library check).
+
+It rebuilds the packages whose edition entry, version or source package
+changed, uninstalls packages that were removed from the edition, re-runs the
+custom tasks after the first change, and then rebuilds packages whose
+binaries lost a shared library. A change to the cross toolchain part or to
+`setup_chroot` still needs a full build. The first build made with this
+builder version records what every task installed (`.build_db/` on the
+build partition); builds from older versions need one full rebuild first.
+
 
 
 ## 💿 Building the installer ISO

@@ -380,10 +380,69 @@ if [ "$1" = "env_chroot" ]; then
 	# host's recover logic never looks at).
 	state_file="/.build_state"
 	snapshot_dir="/.build_snapshot"
+	db_dir="/.build_db"
+	plan_file="/.build_plan"
 else
 	state_file="$splash_partition_root/.build_state"
 	snapshot_dir="$splash_partition_root/.build_snapshot"
+	db_dir="$splash_partition_root/.build_db"
+	plan_file="$splash_partition_root/.build_plan"
 fi
+
+# --- Incremental builds ---------------------------------------------------------
+# .build_plan (written by utils/build_plan.py on the host before the task loop)
+# has one line per task: top index, chroot index (- for host tasks), action
+# (run|skip), track (yes|no), key, fingerprint. After a task succeeds its
+# fingerprint goes to .build_db/fp/<key>; for tracked (chroot) tasks every path
+# it created or changed, found by ctime, is merged into .build_db/files/<key>.
+# An update ('core_build.sh update') rebuilds only what changed and uninstalls
+# removed packages with these records. Without a plan file (a build started by
+# an older builder) every task runs and nothing is recorded.
+plan_lookup() {
+	# $1 = top index, $2 = chroot index or -
+	plan_action=run plan_track=no plan_key=- plan_fp=-
+	[ -f "$plan_file" ] || return 0
+	local line
+	line=$(awk -F'\t' -v t="$1" -v s="$2" '$1 == t && $2 == s {print; exit}' "$plan_file")
+	[ -n "$line" ] || return 0
+	IFS=$'\t' read -r _ _ plan_action plan_track plan_key plan_fp <<< "$line"
+}
+
+db_task_start() {
+	[ "$plan_key" != "-" ] || return 0
+	mkdir -p "$db_dir/fp" "$db_dir/files"
+	[ "$plan_track" = yes ] && touch "$db_dir/.stamp"
+	return 0
+}
+
+db_task_done() {
+	[ "$plan_key" != "-" ] || return 0
+	if [ "$plan_track" = yes ]; then
+		# Inside the chroot: the target root is /. Build-only places and the
+		# builder's own files are left out.
+		local list="$db_dir/files/$plan_key"
+		find / -xdev \( -path /sources -o -path /proc -o -path /sys -o -path /dev \
+			-o -path /run -o -path /tmp -o -path /var/tmp -o -path /root \
+			-o -path '/.build_*' -o -path /lost+found -o -path /core_build.sh \
+			-o -path /config.yml -o -path /edition-sources.yml \) -prune \
+			-o -cnewer "$db_dir/.stamp" -print 2>/dev/null \
+			| grep -v -x / | sort -u > "$list.new" || true
+		# A rebuild keeps what earlier builds of the task installed (cmake
+		# skips up-to-date files, so absent from this run is not stale).
+		if [ -f "$list" ]; then
+			sort -u -m "$list" "$list.new" > "$list.merged" && mv "$list.merged" "$list"
+			rm -f "$list.new"
+		else
+			mv "$list.new" "$list"
+		fi
+	fi
+	echo "$plan_fp" > "$db_dir/fp/$plan_key"
+}
+
+# Runs on the host: writes .build_plan for a fresh build or an update.
+build_planner() {
+	python3 -I "$DIST_ROOT/SplashBuilder/utils/build_plan.py" "$@"
+}
 
 # Final cleanup stage: remove everything the build put on the target
 # partition that is not part of the finished system (LFS does the same when
@@ -459,6 +518,39 @@ chroot_resume=0
 if [ "$1" = "env_chroot" ]; then
 	# $3 = optional position inside the chroot task list to resume from
 	first_step=${3:-0}
+elif [ "$1" = "update" ]; then
+	# Incremental update of a finished build: see utils/build_plan.py.
+	# SPLASH_UPDATE_FORCE = extra keys to rebuild, SPLASH_UPDATE_DRY_RUN=1 =
+	# only print the plan.
+	set +e
+	build_planner plan --mode update --edition "$edition_file" \
+		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file.next" \
+		--force ${SPLASH_UPDATE_FORCE:-}
+	plan_status=$?
+	set -e
+	case "$plan_status" in
+		0) ;;
+		4) rm -f "$plan_file.next"*; update_result=up_to_date; return 0 2>/dev/null || exit 0 ;;
+		3) rm -f "$plan_file.next"*
+		   echo "Run a fresh build instead: sudo ./run.sh"
+		   exit 1 ;;
+		*) echo "Planning the update failed."; exit 1 ;;
+	esac
+	if [ "${SPLASH_UPDATE_DRY_RUN:-0}" = 1 ]; then
+		rm -f "$plan_file.next"*
+		update_result=dry_run
+		return 0 2>/dev/null || exit 0
+	fi
+	mv "$plan_file.next" "$plan_file"
+	mv "$plan_file.next.uninstall" "$plan_file.uninstall"
+	mv "$plan_file.next.forget" "$plan_file.forget"
+	build_planner uninstall --root "$splash_partition_root" --db "$db_dir" \
+		--keys "$plan_file.uninstall" --forget "$plan_file.forget"
+	: > "$plan_file.uninstall"
+	: > "$plan_file.forget"
+	rm -rf "$snapshot_dir"
+	save_checkpoint 0 0
+	update_result=updated
 elif [ "$1" = "recover" ]; then
 	if [ ! -f "$state_file" ]; then
 		echo "No build snapshot found at $state_file, nothing to recover."
@@ -496,9 +588,11 @@ elif [ "$1" = "recover" ]; then
 	chroot_resume=${CHROOT_STEP:-0}
 	echo "Recovering build from task $first_step (chroot step: $chroot_resume)"
 else
-	# Fresh build: discard any previous snapshot
-	rm -rf "$snapshot_dir"
+	# Fresh build: discard any previous snapshot and build record
+	rm -rf "$snapshot_dir" "$db_dir"
 	save_checkpoint 0 0
+	build_planner plan --mode fresh --edition "$edition_file" \
+		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file"
 fi
 
 # Get build data from build configuration file
@@ -543,7 +637,24 @@ for (( i=${first_step}; i<build_count; ++i)); do
 	CURRENT_TASK="$task"
 	CURRENT_TASK_INDEX="$i"
 	TASK_LOG_FILE=""
+
+	if [ "$1" = "env_chroot" ]; then
+		plan_lookup "$start_pos" "$i"
+	else
+		plan_lookup "$i" -
+	fi
+	if [ "$plan_action" = skip ]; then
+		echo "Skipping task $i ($task${plan_key:+, $plan_key}): unchanged since the last build."
+		if [ "$1" = "env_chroot" ]; then
+			save_checkpoint "$start_pos" "$((i+1))"
+		else
+			save_checkpoint "$((i+1))" 0
+		fi
+		continue
+	fi
+
 	log_task_start "$task" "index=$i"
+	db_task_start
 
 	# If the build config for this task is missing (it is removed by cleanup
 	# after every pass), restore it from the snapshot taken when it last ran.
@@ -606,6 +717,7 @@ for (( i=${first_step}; i<build_count; ++i)); do
 	# Reached only on success (a failing task aborts via set -e and the EXIT
 	# trap records it). Package details for compile tasks come from this
 	# iteration's globals.
+	db_task_done
 	if [ "$task" = "compile" ]; then
 		log_task_end "$task" 0 "index=$i package=$package version=$package_version mode=$buildmode log=$TASK_LOG_FILE"
 	else

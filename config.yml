@@ -80,6 +80,12 @@ build_useprecompiled: false
 # (false) only if syspkg sends proper short/no-cache Cache-Control headers.
 download_cachebust: true
 
+# Check every cached source package against syspkg (one request per
+# package) and download newer copies. false (or ./run.sh --skip-package-check)
+# uses the cached tarballs as they are and only downloads missing ones:
+# faster, but repacked packages on syspkg are not picked up.
+download_check: true
+
 # Build target for spesific architecture
 # Choice the following options:
 #    - amd64 (recommended): For x86_64 cpu's

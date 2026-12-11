@@ -68,7 +68,8 @@ step() { echo; echo "==> $*"; }
 # What the image leaves out (keep in step with mkiso.sh's root squashfs):
 # mount points stay (empty); runtime and build leftovers go.
 EXCLUDES=('proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*'
-          'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old')
+          'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old'
+          '.build_*')  # builder state, logs and the incremental-build record
 
 [ "$(id -u)" = 0 ] || die "run as root (the image keeps file ownership)"
 for t in mksquashfs unsquashfs python3 sha256sum; do

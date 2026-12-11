@@ -109,7 +109,8 @@ mksquashfs "$root" "$work/iso/LiveOS/squashfs.img" \
     -comp "$comp" -b 1M -noappend -xattrs -no-progress -quiet \
     -wildcards -e \
         'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*' \
-        'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old'
+        'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old' \
+        '.build_*'
 
 # ---------------------------------------------------------------------------
 step "Boot manager root -> splashos/bootmanager.sqfs"

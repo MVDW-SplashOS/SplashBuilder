@@ -72,6 +72,12 @@ download_tool() {
 	local dest="./sources/${package}-${version}.tar.xz"
 	$cachebust && url="${url}?seed=${SEED}"
 
+	# --skip-package-check / download_check: false: a tarball that is
+	# already here is used as is (no request); only missing ones download.
+	if test -f "$dest" && [ "$skip_package_check" = true ]; then
+		return 0
+	fi
+
 	# Skip the body transfer when the origin copy is not newer than the
 	# cached one (HEAD on the seeded URL returns truthful headers)
 	if test -f "$dest"; then
@@ -93,6 +99,13 @@ download_tool() {
 	fi
 }
 
+
+if [ "${SPLASH_SKIP_PACKAGE_CHECK:-0}" = 1 ] || [ "${config_download_check:-true}" = "false" ]; then
+	skip_package_check=true
+	echo_ok "Package check skipped: cached source packages are used as they are, missing ones are downloaded."
+else
+	skip_package_check=false
+fi
 
 yq eval '.packages[] | .package + " " + .version' "./edition-sources.yml" | while IFS= read -r package_info; do
     package=$(echo "$package_info" | awk '{print $1}')

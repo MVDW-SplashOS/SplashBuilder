@@ -10,7 +10,8 @@ find ./sources -maxdepth 1 -mindepth 1 -type d -exec rm -rf '{}' \;
 rm -rf $splash_partition_root/*
 
 # Remove build recovery state (a fresh build starts from scratch)
-rm -rf $splash_partition_root/.build_state $splash_partition_root/.build_snapshot
+rm -rf $splash_partition_root/.build_state $splash_partition_root/.build_snapshot \
+       $splash_partition_root/.build_db $splash_partition_root/.build_plan*
 
 mkdir -pv $splash_partition_root/{etc,var,lib64,tools} $splash_partition_root/usr/{bin,lib,sbin}
 
