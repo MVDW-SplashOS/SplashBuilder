@@ -92,7 +92,7 @@ build_arch: amd64
 #     - distro: the shared bootable base (molecule + systemd/dracut/GRUB).
 #     - desktop: the immutable desktop. Flatpak is the only package manager,
 #       AppImages are supported. Chain: distro -> desktop-base (immutable +
-#       Flatpak/AppImage) -> desktop-gnome (temporary session) -> desktop.
+#       Flatpak/AppImage) -> desktop-splash (Wayfire + splash-shell session) -> desktop.
 #     - bootloader: the SplashBootManager edition (LinuxBoot-style boot manager,
 #       molecule + kexec/efibootmgr/rust; no systemd, no initramfs, no GRUB).
 build_edition: desktop
@@ -107,7 +107,7 @@ build_edition: desktop
 # Publish a finished desktop build as a system update (mkupdate.sh): the
 # full root image plus patches from the previous images, which the Settings
 # app downloads (https://syspkg.splashos.com/update/<VERSION_ID>/latest.json).
-update_publish: false
+update_publish: true
 
 # Local copy of the update tree; patches are made from the images kept here.
 update_repo: ./updates
