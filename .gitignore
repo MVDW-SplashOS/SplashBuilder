@@ -2,3 +2,5 @@
 sources
 splashos
 edition-sources.yml
+*.iso
+*.iso.sha256

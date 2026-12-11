@@ -25,6 +25,23 @@ Now we run the build script to fully build SplashOS automatically
 
 
 
+## 💿 Building the installer ISO
+
+After a desktop build (`/mnt/splashos`) and a boot manager build
+(`/mnt/bootmanager`), `mkiso.sh` packs both into a UEFI live/installer ISO:
+
+```sh
+sudo apt install squashfs-tools xorriso mtools dosfstools grub-efi-amd64-bin   # Debian host
+sudo ./mkiso.sh --output ~/splashos-x86_64.iso
+sudo dd if=~/splashos-x86_64.iso of=/dev/sdX bs=4M oflag=direct status=progress
+```
+
+The ISO boots the SplashOS image live and runs the installer
+([SplashInstaller](https://github.com/MVDW-SplashOS/SplashInstaller)), which
+installs SplashOS + the Splash Boot Manager on a whole disk or next to an
+existing system. UEFI only; turn Secure Boot off. `./mkiso.sh --help` lists
+the options.
+
 ## 🙏 Special thanks to
 [LFS](https://www.linuxfromscratch.org/lfs/) - For all the great documentation
 

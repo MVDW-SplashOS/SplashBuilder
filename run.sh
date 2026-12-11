@@ -8,6 +8,11 @@
 # This tool is made to create a full SplashOS install.
 #  
 
+# Everything below uses paths relative to the builder checkout; remember it,
+# because the sourced core_build.sh cd's into sources/ and stays there.
+builder_dir=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+cd "$builder_dir"
+
 # Include dependency's
 source ./SplashBuilder/utils/color.sh
 source ./SplashBuilder/utils/echo.sh
@@ -167,6 +172,7 @@ echo "SplashOS has been fully build!"
 
 # config.yml UPDATE SECTION: image + patches for the Settings updater,
 # pushed to the update server when update_push is set
+cd "$builder_dir"
 source ./SplashBuilder/publish_update.sh
 publish_update
 
