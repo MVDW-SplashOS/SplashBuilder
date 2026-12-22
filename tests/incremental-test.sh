@@ -137,4 +137,31 @@ fi
 grep -q 'full rebuild is needed' "$t/log" || { cat "$t/log"; fail "full rebuild message"; }
 ok "a toolchain change asks for a full rebuild"
 
+# ---- the machine stopped right after setup_chroot ----------------------------------
+make_pkg owner 1 'chown root:root /opt/owner.count 2>/dev/null || [ ! -e /opt/owner.count ]; install -o root -g tty -m 644 /dev/null /opt/owned; [ -e /opt/go ]; echo x >> /opt/owner.count'
+cat > "$b/edition-sources.yml" <<EOT
+packages:
+  - package: "owner"
+    version: "1"
+build:
+  - task: change_enviroment
+    enviroment: chroot
+    build:
+      - task: setup_chroot
+      - task: compile
+        package: owner
+        buildmode: 1
+EOT
+run_builder fresh > /dev/null && fail "the package fails the first time"
+grep -q '^CHROOT_STEP=1$' "$root/.build_state" || fail "setup_chroot is done"
+[ ! -e "$root/.build_state.new" ] || fail "no half checkpoint left"
+grep -q 'writing them again' "$t/log" && fail "nothing to repair in a fresh build"
+for f in passwd group hosts; do : > "$root/etc/$f"; done
+touch "$root/opt/go"
+run_builder recover || fail "resume with an empty passwd"
+grep -q 'writing them again' "$t/log" || fail "says that it repaired"
+grep -q '^root:x:0:0:' "$root/etc/passwd" && grep -q '^tty:x:5:' "$root/etc/group" && [ -s "$root/etc/hosts" ] || fail "users, groups and hosts are back"
+[ "$(count owner)" = 1 ] && [ "$(stat -c %g "$root/opt/owned")" = 5 ] || fail "the package was built, owned by tty"
+ok "resuming repairs the users and groups a power cut emptied"
+
 echo "all incremental-build tests passed"

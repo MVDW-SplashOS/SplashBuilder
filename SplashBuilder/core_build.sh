@@ -292,6 +292,16 @@ task_setup_chroot(){
 	install -dv -m 1777 /tmp /var/tmp
 
 
+	chroot_essential_files
+
+	#reset enviroment
+	find /sources -maxdepth 1 -mindepth 1 -type d -exec rm -rf '{}' \;
+
+}
+
+# Users, groups, hosts and the login records: also written again when an
+# interrupted build is resumed without them (see chroot_repair).
+chroot_essential_files(){
 	# Creating Essential Files and Symlinks
 	ln -sfv /proc/self/mounts /etc/mtab
 
@@ -359,9 +369,17 @@ EOF
 	chmod -v 664  /var/log/lastlog
 	chmod -v 600  /var/log/btmp
 
-	#reset enviroment
-	find /sources -maxdepth 1 -mindepth 1 -type d -exec rm -rf '{}' \;
+}
 
+# A power cut or a reset of the build machine empties files that were not on
+# the disk yet. Builders before the sync in save_checkpoint recorded the task
+# as done all the same, and the next build stopped at the first chown
+# ("invalid user: root:root").
+chroot_repair(){
+	if [ ! -s /etc/passwd ] || [ ! -s /etc/group ]; then
+		echo "Resuming: /etc/passwd or /etc/group is empty (the build machine stopped before it was on the disk), writing them again."
+		chroot_essential_files
+	fi
 }
 
 [ "$1" != "env_chroot" ] && start_pos=0 || start_pos=$2
@@ -482,12 +500,17 @@ esac
 save_checkpoint() {
 	# $1 = next top-level task index, $2 = next chroot task index
 	edition_hash=$(md5sum "$edition_file" 2>/dev/null | cut -d' ' -f1)
-	cat > "$state_file" <<EOF
+	# What the task made has to be on the disk before the checkpoint says so:
+	# after a power cut the build goes on from here.
+	sync -f "$(dirname "$state_file")"
+	cat > "$state_file.new" <<EOF
 BUILD_STEP=$1
 CHROOT_STEP=${2:-0}
 SPLASHOS_TGT=$SPLASHOS_TGT
 EDITION_HASH=$edition_hash
 EOF
+	sync "$state_file.new"
+	mv -f "$state_file.new" "$state_file"
 }
 
 # edition_prefix_unchanged OLD NEW BUILD_STEP CHROOT_STEP
@@ -605,6 +628,12 @@ fi
 build_count=$(echo "${build_data}" | yq eval ". | length")
 
 log_run_start "${1:-fresh}"
+
+# Only when setup_chroot ran already: before it there are no users yet
+if [ "$1" = "env_chroot" ] && [ "$first_step" -gt 0 ] \
+   && echo "${build_data}" | yq eval '.[].task' | awk -v n="$first_step" 'NR <= n && $0 == "setup_chroot" {f = 1} END {exit !f}'; then
+	chroot_repair
+fi
 
 if [ "$first_step" -ge "$build_count" ]; then
 	# The build finished. Make sure the final cleanup ran even when the last
