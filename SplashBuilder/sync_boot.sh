@@ -30,7 +30,8 @@ sync_boot() (
 	fi
 
 	# it can be mounted already (fstab of the build machine)
-	bm=$(findmnt -nro TARGET --source "$(readlink -f "$device")" | head -n1)
+	# (|| true: findmnt fails when it is not, and run.sh has pipefail on)
+	bm=$(findmnt -nro TARGET --source "$(readlink -f "$device")" | head -n1 || true)
 	if [ -z "$bm" ]; then
 		bm=$(mktemp -d)
 		mount "$device" "$bm"

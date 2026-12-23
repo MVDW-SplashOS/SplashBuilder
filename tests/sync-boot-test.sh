@@ -14,7 +14,8 @@ truncate -s 64M "$t/bm.img"; mkfs.ext4 -q -F "$t/bm.img"
 loop=$(losetup -f --show "$t/bm.img")
 m() { mkdir -p "$t/bm"; mount "$loop" "$t/bm"; }
 um() { umount "$t/bm"; }
-run() { "$here/SplashBuilder/sync_boot.sh" "$t/root" "$loop" "$u"; }
+# the way run.sh calls it: sourced, with errexit and pipefail on
+run() { bash -c 'set -eo pipefail; source "$1"; sync_boot "$2" "$3" "$4"' - "$here/SplashBuilder/sync_boot.sh" "$t/root" "$loop" "$u"; }
 is() { [ "$(cat "$t/bm/$1")" = "$2" ] || fail "$1 is not '$2'"; }
 
 mkdir -p "$t/root/boot"
