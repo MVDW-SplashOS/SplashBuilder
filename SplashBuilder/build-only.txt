@@ -13,6 +13,7 @@ package gcc
 package binutils
 package rust
 package zig
+package zig_0_17
 package llvm
 package clang
 package bindgen_cli
