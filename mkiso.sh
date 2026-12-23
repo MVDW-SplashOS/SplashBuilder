@@ -57,7 +57,7 @@ step() { echo; echo "==> $*"; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo ./mkiso.sh)"
 export PATH="$PATH:/usr/sbin:/sbin"
-for t in mksquashfs xorriso grub-mkstandalone mkfs.vfat mmd mcopy; do
+for t in python3 mksquashfs xorriso grub-mkstandalone mkfs.vfat mmd mcopy; do
     command -v "$t" >/dev/null || die "$t not found (apt install squashfs-tools xorriso mtools dosfstools grub-efi-amd64-bin)"
 done
 [ -d /usr/lib/grub/x86_64-efi ] || die "GRUB x86_64-efi modules missing (apt install grub-efi-amd64-bin)"
@@ -104,10 +104,13 @@ cp "$kernel" "$work/iso/boot/vmlinuz"
 # ---------------------------------------------------------------------------
 step "SplashOS root -> LiveOS/squashfs.img"
 # ---------------------------------------------------------------------------
-# Mount points stay (empty); runtime/build leftovers go.
+# Mount points stay (empty); runtime/build leftovers go, and so do the
+# compilers (SplashBuilder/build-only.txt; $root itself keeps them).
+utils=$(cd "$(dirname "$0")" && pwd)/SplashBuilder
+python3 -I "$utils/utils/image_excludes.py" "$root" "$utils/build-only.txt" "$work/build-only" --wildcards "$work/build-only.wild"
 mksquashfs "$root" "$work/iso/LiveOS/squashfs.img" \
     -comp "$comp" -b 1M -noappend -xattrs -no-progress -quiet \
-    -wildcards -e \
+    -wildcards -ef "$work/build-only.wild" -e \
         'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*' \
         'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old' \
         '.build_*'

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the tree of an update patch (mkupdate.sh): what changed from OLD to NEW.
 
-    splash_delta.py OLD NEW STAGING [--exclude PATTERN]...
+    splash_delta.py OLD NEW STAGING [--exclude PATTERN]... [--exclude-from FILE]
 
 OLD is an unpacked earlier image, NEW the build root, both read as root
 (ownership matters). STAGING gets:
@@ -16,7 +16,10 @@ OLD is an unpacked earlier image, NEW the build root, both read as root
 
 Excludes are mksquashfs -wildcards patterns relative to the root (the
 same list mkiso.sh/mkupdate.sh pack the image with): 'proc/*' leaves out
-what is in proc, 'lost+found' only the top-level one.
+what is in proc, 'lost+found' only the top-level one. --exclude-from is a
+list of exact paths, one per line (image_excludes.py). They are about NEW:
+what OLD has of them (an image from before they were left out) is removed,
+so that the patched system is the full image.
 
 The Splash Boot Manager applies the result (SplashBootManager src/update.rs).
 Prints "changed N, removed N, bytes N".
@@ -27,6 +30,14 @@ import os
 import shutil
 import stat
 import sys
+
+
+class Excludes:
+    def __init__(self, patterns, paths=()):
+        self.patterns, self.paths = patterns, frozenset(paths)
+
+    def __contains__(self, rel):
+        return rel in self.paths or excluded(rel, self.patterns)
 
 
 def excluded(rel, patterns):
@@ -117,7 +128,7 @@ def place(new, staging, rel, st, made):
     copy_meta(src, dst, st)
 
 
-def walk(root, patterns):
+def walk(root, out):
     """Relative paths under root, parents before children, excluded left out."""
     for dirpath, dirnames, filenames in os.walk(root):
         base = os.path.relpath(dirpath, root)
@@ -125,23 +136,23 @@ def walk(root, patterns):
         keep = []
         for d in sorted(dirnames):
             rel = os.path.join(base, d)
-            if not excluded(rel, patterns):
+            if rel not in out:
                 keep.append(d)
                 yield rel
         dirnames[:] = keep
         for f in sorted(filenames):
             rel = os.path.join(base, f)
-            if not excluded(rel, patterns):
+            if rel not in out:
                 yield rel
 
 
-def delta(old, new, staging, patterns):
+def delta(old, new, staging, out):
     os.makedirs(staging)
     made = set()
     changed = size = 0
     # the topmost new directory is enough to bring its whole tree along,
     # but each entry is copied on its own so excludes still apply
-    for rel in walk(new, patterns):
+    for rel in walk(new, out):
         sn = os.lstat(os.path.join(new, rel))
         so = lstat(os.path.join(old, rel))
         if so is not None and not differs(os.path.join(old, rel), os.path.join(new, rel), so, sn):
@@ -155,11 +166,11 @@ def delta(old, new, staging, patterns):
 
     removed = []
     skip = None
-    for rel in walk(old, patterns):
+    for rel in walk(old, ()):
         if skip and rel.startswith(skip):
             continue
         so = os.lstat(os.path.join(old, rel))
-        sn = lstat(os.path.join(new, rel))
+        sn = None if rel in out else lstat(os.path.join(new, rel))
         if sn is None or stat.S_IFMT(so.st_mode) != stat.S_IFMT(sn.st_mode):
             removed.append(rel)
             # a removed directory goes as a whole
@@ -176,11 +187,14 @@ def delta(old, new, staging, patterns):
 
 
 def main(argv):
-    args, patterns = [], []
+    args, patterns, paths = [], [], []
     it = iter(argv)
     for a in it:
         if a == "--exclude":
             patterns.append(next(it))
+        elif a == "--exclude-from":
+            with open(next(it), errors="surrogateescape") as f:
+                paths += [x.rstrip("\n") for x in f]
         else:
             args.append(a)
     if len(args) != 3:
@@ -194,7 +208,7 @@ def main(argv):
     if os.path.lexists(staging):
         print(f"splash_delta: {staging} already exists", file=sys.stderr)
         return 1
-    c, r, s = delta(old, new, staging, patterns)
+    c, r, s = delta(old, new, staging, Excludes(patterns, paths))
     print(f"changed {c}, removed {r}, bytes {s}")
     return 0
 

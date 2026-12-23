@@ -156,6 +156,13 @@ created or changed (`find / -xdev -cnewer <stamp>`, build dirs pruned) into
   recovery). Never put a non-repeatable step in one.
 - `.build_db`, `.build_plan*` survive like `.build_state`; `reset_enviroment.sh`
   removes them for a fresh build; mkiso/mkupdate exclude `.build_*`.
+- The image has no compilers, the build root does. `SplashBuilder/build-only.txt`
+  lists the packages; `utils/image_excludes.py` turns them into paths (with
+  `.build_db/files`) for mkiso, mkupdate and splash_delta. A library that
+  something in the image is linked to stays by itself; one that is only
+  `dlopen`ed needs a `keep` line. Never delete them from the build root:
+  `run.sh update` compiles in it. A new package that only builds need goes in
+  that list; Settings refuses to install an image over a build root.
 - Test: `sudo tests/incremental-test.sh [SCRATCH]` (overlay of the host
   root as the chroot target, fake packages: fresh, update with
   changed/removed/added package, up to date, forced key, toolchain change).

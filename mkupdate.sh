@@ -70,6 +70,8 @@ step() { echo; echo "==> $*"; }
 EXCLUDES=('proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*'
           'lost+found' 'root/kernel-old' 'boot/initramfs-*.img.old'
           '.build_*')  # builder state, logs and the incremental-build record
+# and the compilers: SplashBuilder/build-only.txt. Only the image is without
+# them, --root is not touched, so run.sh update can go on building there.
 
 [ "$(id -u)" = 0 ] || die "run as root (the image keeps file ownership)"
 for t in mksquashfs unsquashfs python3 sha256sum; do
@@ -126,12 +128,15 @@ name=$(. "$osr"; echo "${PRETTY_NAME:-SplashOS $distro}")
 # ---------------------------------------------------------------------------
 step "Full image -> $version/splashos.sqfs"
 # ---------------------------------------------------------------------------
+python3 -I "$here/SplashBuilder/utils/image_excludes.py" "$root" "$here/SplashBuilder/build-only.txt" \
+    "$work/build-only" --wildcards "$work/build-only.wild"
+# (-e takes all that follows: -ef must come first)
 mksquashfs "$root" "$out.tmp/splashos.sqfs" \
     -comp "$comp" -b 1M -noappend -xattrs -no-progress -quiet \
-    -wildcards -e "${EXCLUDES[@]}"
+    -wildcards -ef "$work/build-only.wild" -e "${EXCLUDES[@]}"
 full_size=$(stat -c %s "$out.tmp/splashos.sqfs")
 
-excl=()
+excl=(--exclude-from "$work/build-only")
 for e in "${EXCLUDES[@]}"; do excl+=(--exclude "$e"); done
 made=()
 for old in "${from[@]}"; do

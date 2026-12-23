@@ -1,0 +1,80 @@
+# What a desktop build needs but the image does not ship: compilers and what
+# belongs to them. mkiso.sh and mkupdate.sh leave it out while packing; the
+# build root keeps everything, so `run.sh update` goes on working.
+#
+# Users get compilers as Flatpaks (UserPackages, com.splashos.Gcc and others).
+#
+#   package NAME   all files of the package (.build_db/files), but not a
+#                  library that something in the image is linked to
+#   path GLOB      these paths; * matches / too
+#   keep GLOB      stays, whatever the lines above say
+
+package gcc
+package binutils
+package rust
+package zig
+package llvm
+package clang
+package bindgen_cli
+package nasm
+package valgrind
+
+package make
+package cmake
+package meson
+package ninja
+package autoconf
+package automake
+package libtool
+package m4
+package bison
+package flex
+package gperf
+package pkgconf
+package intltool
+package gobject_introspection
+package sassc
+package util_macros
+
+# only headers or data for a build
+package glm
+package libclc
+package rpcsvc_proto
+package spirv_headers
+package spirv_tools
+package spirv_llvm_translator
+package wayland_protocols
+package xcb_proto
+package xorgproto
+package xtrans
+
+# only run by test suites
+package check
+package dejagnu
+package expect
+package tcl
+
+path usr/include
+path usr/src
+path usr/lib/modules/*/build
+path usr/lib/modules/*/source
+path usr/lib/*.a
+path usr/lib/*.la
+path usr/share/gir-1.0
+path usr/share/aclocal
+# the cross toolchain of the first build steps
+path usr/x86_64-*-linux-gnu
+path usr/bin/x86_64-*-linux-gnu-*
+path usr/libexec/gcc
+path usr/lib/gcc
+
+# the runtime half of GCC: also programs from elsewhere are linked to it
+keep usr/lib/libgcc_s.so*
+keep usr/lib/libstdc++.so*
+keep usr/lib/libgomp.so*
+keep usr/lib/libatomic.so*
+keep usr/lib/libquadmath.so*
+keep usr/lib/libgfortran.so*
+# typelibs are read when a program runs
+keep usr/lib/girepository-1.0/*
+keep usr/lib/libgirepository*.so*

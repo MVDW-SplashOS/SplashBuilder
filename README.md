@@ -63,6 +63,12 @@ installs SplashOS + the Splash Boot Manager on a whole disk or next to an
 existing system. UEFI only; turn Secure Boot off. `./mkiso.sh --help` lists
 the options.
 
+The image has no compilers, headers or static libraries: `mkiso.sh` and
+`mkupdate.sh` leave out what `SplashBuilder/build-only.txt` lists. The build
+partition keeps them, so `./run.sh update` works as before. To try what is
+left out: `python3 SplashBuilder/utils/image_excludes.py /mnt/splashos
+SplashBuilder/build-only.txt /tmp/left-out`.
+
 ## 🙏 Special thanks to
 [LFS](https://www.linuxfromscratch.org/lfs/) - For all the great documentation
 

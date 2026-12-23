@@ -31,6 +31,10 @@ r usr/bin/turns-into-dir "file"
 r usr/lib/gone/z "z"
 r usr/share/same "same"
 r proc/1/status "excluded"
+# a compiler, in the first image still because that build has no file lists
+r usr/bin/gcc "compiler"; r usr/libexec/gcc/cc1 "compiler"; r usr/include/a.h "header"
+ln -s gcc "$root/usr/bin/cc"
+r 'usr/share/odd [x]*/gcc' "compiler"; r 'usr/share/odd [x]*/other' "stays"; r 'usr/share/odd x/gcc' "stays"
 head -c 2000000 /dev/urandom > "$root/usr/share/big"
 ln -s a "$root/usr/bin/link"
 ln -s a "$root/usr/bin/retarget"
@@ -50,7 +54,12 @@ r usr/lib/new/deep/file "new"
 ln -sfn mode "$root/usr/bin/retarget"
 touch -d '2001-01-01' "$root/usr/share/same"   # only the mtime: no change
 [ $xattr = 0 ] || { setx "$root/usr/bin/a" two; setx "$root/usr/share/same" only-xattr; }
+# from here on it is left out
+mkdir -p "$root/.build_db/files"
+printf '%s\n' /usr/bin /usr/bin/gcc /usr/bin/cc /usr/libexec/gcc/cc1 '/usr/share/odd [x]*/gcc' > "$root/.build_db/files/gcc.1.0"
+printf '%s\n' /usr/bin /usr/bin/a > "$root/.build_db/files/other.1.0"
 publish 2
+[ -f "$root/usr/bin/gcc" ] && [ -f "$root/usr/include/a.h" ] || fail "the build root lost its compiler"
 
 # generation 3
 r usr/bin/a "a3"
@@ -80,6 +89,10 @@ c=$t/check
 mkdir -p "$c"
 unsquashfs -q -n -d "$c/full" "$d/3/splashos.sqfs" >/dev/null
 [ ! -e "$c/full/proc/1" ] && [ -d "$c/full/proc" ] || fail "excludes"
+for p in usr/bin/gcc usr/bin/cc usr/libexec usr/include 'usr/share/odd [x]*/gcc' .build_db; do
+    [ ! -e "$c/full/$p" ] && [ ! -L "$c/full/$p" ] || fail "$p is in the image"
+done
+[ -f "$c/full/usr/share/odd [x]*/other" ] && [ -f "$c/full/usr/share/odd x/gcc" ] || fail "too much left out"
 for old in 1 2; do
     unsquashfs -q -n -d "$c/old$old" "$d/$old/splashos.sqfs" >/dev/null
     mkdir "$c/new$old"
@@ -87,6 +100,7 @@ for old in 1 2; do
     unsquashfs -cat "$d/3/from-$old.patch" .splash-delta/removed | while IFS= read -r -d '' p; do rm -rf "${c:?}/new$old/$p"; done
     unsquashfs -q -n -f -d "$c/new$old" "$d/3/from-$old.patch" >/dev/null
     rm -rf "$c/new$old/.splash-delta"
+    [ "$old" != 1 ] || [ -f "$c/old1/usr/bin/gcc" ] || fail "the first image has no compiler to remove"
     # the comparison sees differences (the old image is not the new one)
     [ -n "$(rsync -n -i -rlpgoDcX --delete "$c/full/" "$c/old$old/" | grep -v '^\.d')" ] || fail "compare is blind"
     out=$(rsync -n -i -rlpgoDcX --delete "$c/full/" "$c/new$old/" | grep -v '^\.d' || true)

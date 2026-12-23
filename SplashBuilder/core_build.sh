@@ -566,6 +566,12 @@ elif [ "$1" = "update" ]; then
 	# Incremental update of a finished build: see utils/build_plan.py.
 	# SPLASH_UPDATE_FORCE = extra keys to rebuild, SPLASH_UPDATE_DRY_RUN=1 =
 	# only print the plan.
+	if ls "$db_dir"/files/gcc.* >/dev/null 2>&1 && [ ! -x "$splash_partition_root/usr/bin/gcc" ]; then
+		# an image (they have no compilers, build-only.txt) was put over it
+		echo "$splash_partition_root has no compiler any more: a system update was installed there."
+		echo "Run a fresh build instead: sudo ./run.sh"
+		exit 1
+	fi
 	set +e
 	build_planner plan --mode update --edition "$edition_file" \
 		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file.next" \
