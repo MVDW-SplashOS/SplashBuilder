@@ -535,6 +535,27 @@ edition_prefix_unchanged() {
 	return 0
 }
 
+# The plan finds tasks by index and holds the fingerprints of the tarballs.
+# Both can have changed since the build stopped (package added to the edition,
+# build script fixed), so a recover makes it again. A task stays skipped (in
+# an interrupted update) only when the old plan skipped the same key and its
+# recorded fingerprint is still the right one.
+refresh_plan() {
+	[ -f "$plan_file" ] || return 0
+	build_planner plan --mode fresh --edition "$edition_file" \
+		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file.next" > /dev/null
+	local top sub action track key fp
+	while IFS=$'\t' read -r top sub action track key fp; do
+		if [ "$key" != "-" ] && [ "$(cat "$db_dir/fp/$key" 2>/dev/null)" = "$fp" ] \
+		   && awk -F'\t' -v k="$key" '$5 == k && $3 == "skip" {f = 1} END {exit !f}' "$plan_file"; then
+			action=skip
+		fi
+		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$top" "$sub" "$action" "$track" "$key" "$fp"
+	done < "$plan_file.next" > "$plan_file.merged"
+	mv -f "$plan_file.merged" "$plan_file"
+	rm -f "$plan_file.next"*
+}
+
 first_step=0
 chroot_resume=0
 
@@ -605,7 +626,16 @@ elif [ "$1" = "recover" ]; then
 			exit 1
 		fi
 		echo "edition-sources.yml changed after the resume point; the completed tasks are unchanged, resuming."
+		# From here on the new config is the one the checkpoint belongs to.
+		# Record that now, not after the next successful task: the chroot
+		# phase copies the new config over the old one, and when its first
+		# task failed again the old hash matched neither copy and every
+		# later recover was refused.
+		cp "$edition_file" "$old_edition.new"
+		save_checkpoint "${BUILD_STEP:-0}" "${CHROOT_STEP:-0}"
+		mv -f "$old_edition.new" "$old_edition"
 	fi
+	refresh_plan
 
 	first_step=${BUILD_STEP:-0}
 	chroot_resume=${CHROOT_STEP:-0}
