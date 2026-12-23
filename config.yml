@@ -43,6 +43,13 @@ path_device: /dev/vda3
 # When path_type is set on the "partition" the "path_device" will be mounted on that location.
 path_build: /mnt/splashos
 
+# Partition of the Splash Boot Manager on this machine. It starts its own copy
+# of the kernel and initramfs, so after a build the new ones are copied there;
+# the old pair stays as a "(previous kernel)" entry. Only entries that start
+# the root of path_build are changed, and nothing happens when the partition
+# does not exist. Empty turns it off.
+boot_manager_device: /dev/disk/by-label/SplashBootloader
+
 
 #############################
 #                           #

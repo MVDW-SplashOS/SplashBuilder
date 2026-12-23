@@ -169,6 +169,15 @@ created or changed (`find / -xdev -cnewer <stamp>`, build dirs pruned) into
   root as the chroot target, fake packages: fresh, update with
   changed/removed/added package, up to date, forced key, toolchain change).
 
+## Kernel copy of the boot manager
+
+The Splash Boot Manager kexecs `/splashos/<version>/{linux,initrd}` on its own
+partition, not `/boot` of the root. After a finished build or update `run.sh`
+calls `SplashBuilder/sync_boot.sh` (`boot_manager_device` in `config.yml`): each
+BLS entry with `root=UUID=<build root>` gets the new pair, the old one is kept
+in `<version>-previous` with a "(previous kernel)" entry. Test: `sudo
+tests/sync-boot-test.sh`.
+
 ## Edition chaining via parentconfig
 
 Edition configs can inherit from a parent (`molecule` ← `distro` ←

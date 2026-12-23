@@ -252,6 +252,11 @@ if [ "$1" = "update" ]; then
 	separator
 	echo "SplashOS has been updated!"
 	cd "$builder_dir"
+	# Give the boot manager on this machine the new kernel (config.yml boot_manager_device)
+	source ./SplashBuilder/sync_boot.sh
+	if [ -n "${config_boot_manager_device:-}" ] && [ "${config_build_edition:-}" != bootloader ]; then
+		sync_boot "$splash_partition_root" "$config_boot_manager_device"
+	fi
 	source ./SplashBuilder/publish_update.sh
 	publish_update
 	exit 0
@@ -304,9 +309,15 @@ fi
 separator
 echo "SplashOS has been fully build!"
 
+cd "$builder_dir"
+# Give the boot manager on this machine the new kernel (config.yml boot_manager_device)
+source ./SplashBuilder/sync_boot.sh
+if [ -n "${config_boot_manager_device:-}" ] && [ "${config_build_edition:-}" != bootloader ]; then
+	sync_boot "$splash_partition_root" "$config_boot_manager_device"
+fi
+
 # config.yml UPDATE SECTION: image + patches for the Settings updater,
 # pushed to the update server when update_push is set
-cd "$builder_dir"
 source ./SplashBuilder/publish_update.sh
 publish_update
 
