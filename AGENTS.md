@@ -144,7 +144,9 @@ created or changed (`find / -xdev -cnewer <stamp>`, build dirs pruned) into
   tasks that no longer exist, and re-runs custom tasks that changed or come
   after the first rebuilt task (all of them when something was
   uninstalled). Toolchain or `setup_chroot` changes exit with "full rebuild
-  needed". Exit codes of the planner: 3 full rebuild, 4 up to date.
+  needed", unless `SPLASH_NO_FULL_REBUILD=1` (`run.sh update
+  --no-full-rebuild`): they stay skipped and keep their old record. An empty
+  record of one of them (power cut) counts as unchanged and is written again. Exit codes of the planner: 3 full rebuild, 4 up to date.
 - A rebuilt task keeps its old file list (merged): cmake skips up-to-date
   files, so "not written this time" does not mean stale. Files a new
   version no longer installs stay until the package is removed.

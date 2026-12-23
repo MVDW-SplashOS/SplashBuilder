@@ -539,14 +539,18 @@ edition_prefix_unchanged() {
 # Both can have changed since the build stopped (package added to the edition,
 # build script fixed), so a recover makes it again. A task stays skipped (in
 # an interrupted update) only when the old plan skipped the same key and its
-# recorded fingerprint is still the right one.
+# recorded fingerprint is still the right one. The toolchain part and
+# setup_chroot stay skipped whatever their fingerprint: an update never runs
+# them (--no-full-rebuild goes on with a different one).
 refresh_plan() {
 	[ -f "$plan_file" ] || return 0
 	build_planner plan --mode fresh --edition "$edition_file" \
 		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file.next" > /dev/null
 	local top sub action track key fp
 	while IFS=$'\t' read -r top sub action track key fp; do
-		if [ "$key" != "-" ] && [ "$(cat "$db_dir/fp/$key" 2>/dev/null)" = "$fp" ] \
+		if [ "$key" != "-" ] \
+		   && { [[ "$key" == toolchain.* || "$key" == setup_chroot.* ]] \
+		        || [ "$(cat "$db_dir/fp/$key" 2>/dev/null)" = "$fp" ]; } \
 		   && awk -F'\t' -v k="$key" '$5 == k && $3 == "skip" {f = 1} END {exit !f}' "$plan_file"; then
 			action=skip
 		fi
@@ -565,7 +569,10 @@ if [ "$1" = "env_chroot" ]; then
 elif [ "$1" = "update" ]; then
 	# Incremental update of a finished build: see utils/build_plan.py.
 	# SPLASH_UPDATE_FORCE = extra keys to rebuild, SPLASH_UPDATE_DRY_RUN=1 =
-	# only print the plan.
+	# only print the plan, SPLASH_NO_FULL_REBUILD=1 = go on when the toolchain
+	# part or setup_chroot changed, with what the last full build made.
+	no_full_rebuild=()
+	[ "${SPLASH_NO_FULL_REBUILD:-0}" = 1 ] && no_full_rebuild=(--no-full-rebuild)
 	if ls "$db_dir"/files/gcc.* >/dev/null 2>&1 && [ ! -x "$splash_partition_root/usr/bin/gcc" ]; then
 		# an image (they have no compilers, build-only.txt) was put over it
 		echo "$splash_partition_root has no compiler any more: a system update was installed there."
@@ -575,14 +582,14 @@ elif [ "$1" = "update" ]; then
 	set +e
 	build_planner plan --mode update --edition "$edition_file" \
 		--sources "$DIST_ROOT/sources" --db "$db_dir" --out "$plan_file.next" \
-		--force ${SPLASH_UPDATE_FORCE:-}
+		"${no_full_rebuild[@]}" --force ${SPLASH_UPDATE_FORCE:-}
 	plan_status=$?
 	set -e
 	case "$plan_status" in
 		0) ;;
 		4) rm -f "$plan_file.next"*; update_result=up_to_date; return 0 2>/dev/null || exit 0 ;;
 		3) rm -f "$plan_file.next"*
-		   echo "Run a fresh build instead: sudo ./run.sh"
+		   echo "For a fresh build: sudo ./run.sh"
 		   exit 1 ;;
 		*) echo "Planning the update failed."; exit 1 ;;
 	esac
@@ -710,6 +717,10 @@ for (( i=${first_step}; i<build_count; ++i)); do
 	fi
 	if [ "$plan_action" = skip ]; then
 		echo "Skipping task $i ($task${plan_key:+, $plan_key}): unchanged since the last build."
+		# a power cut emptied its record (see build_plan.py)
+		if [ -f "$db_dir/fp/$plan_key" ] && [ ! -s "$db_dir/fp/$plan_key" ]; then
+			echo "$plan_fp" > "$db_dir/fp/$plan_key"
+		fi
 		if [ "$1" = "env_chroot" ]; then
 			save_checkpoint "$start_pos" "$((i+1))"
 		else

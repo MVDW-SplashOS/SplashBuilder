@@ -13,12 +13,40 @@
 builder_dir=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cd "$builder_dir"
 
+usage() {
+	cat <<'EOT'
+Usage: sudo ./run.sh [MODE] [OPTIONS]
+
+Modes:
+  (none)     full build; offers to recover when a previous build is found
+  recover    continue an interrupted build from its last finished task
+  update     rebuild only what changed since the last finished build
+  help       show this help (also -h, --help)
+
+Options for every mode:
+  --skip-package-check   use cached source packages, only download missing ones
+  --skip-libcheck        no shared-library check after the build
+
+Options for update:
+  --dry-run              only show what would be rebuilt and uninstalled
+  --no-full-rebuild      go on when the toolchain part or setup_chroot changed,
+                         keeping what the last full build made of them
+  --force KEY ...        also rebuild these packages
+                         (KEY = <package>.<buildmode>.<n>, e.g. gtk4.1.0)
+
+The build location is path_build in config.yml. Task logs are in .build_logs
+there.
+EOT
+}
+[ "$1" = help ] && { usage; exit 0; }
+
 # Options that work with every mode (fresh, recover, update):
 #   --skip-package-check  use cached source packages, only fetch missing ones
 #   --skip-libcheck       no shared-library check after the build/update
 args=()
 for arg in "$@"; do
 	case "$arg" in
+		-h|--help) usage; exit 0 ;;
 		--skip-package-check) export SPLASH_SKIP_PACKAGE_CHECK=1 ;;
 		--skip-libcheck) export SPLASH_SKIP_LIBCHECK=1 ;;
 		*) args+=("$arg") ;;
@@ -152,18 +180,21 @@ source ./SplashBuilder/core_prepare.sh
 
 source ./SplashBuilder/utils/libcheck.sh
 
-# ---- incremental update: ./run.sh update [--dry-run] [--force KEY ...] ----
+# ---- incremental update: ./run.sh update [--dry-run] [--no-full-rebuild] [--force KEY ...] ----
 # Rebuilds only the packages whose edition entry or source package changed,
 # uninstalls packages that were dropped, re-runs the custom tasks after the
 # first change, then checks that no binary lost a shared library; owners of
 # newly broken files are rebuilt (at most two extra rounds). Needs a previous
 # build made by this builder version (it records what every task installed).
+# --no-full-rebuild goes on when the toolchain part or setup_chroot changed,
+# with what the last full build made of them.
 if [ "$1" = "update" ]; then
 	shift
-	export SPLASH_UPDATE_DRY_RUN=0 SPLASH_UPDATE_FORCE=""
+	export SPLASH_UPDATE_DRY_RUN=0 SPLASH_UPDATE_FORCE="" SPLASH_NO_FULL_REBUILD=0
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--dry-run) SPLASH_UPDATE_DRY_RUN=1 ;;
+			--no-full-rebuild) SPLASH_NO_FULL_REBUILD=1 ;;
 			--force) shift
 			         while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do
 			             SPLASH_UPDATE_FORCE="$SPLASH_UPDATE_FORCE $1"; shift

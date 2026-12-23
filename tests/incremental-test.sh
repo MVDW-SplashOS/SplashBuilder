@@ -137,6 +137,31 @@ fi
 grep -q 'full rebuild is needed' "$t/log" || { cat "$t/log"; fail "full rebuild message"; }
 ok "a toolchain change asks for a full rebuild"
 
+make_pkg beta 3 'echo b3 > /opt/inc/beta.d/three; [ -e /opt/beta-go ]; echo x >> /opt/beta.count'
+edition 2 alpha:1 beta:3 delta:1
+old_fp=$(cat "$db/fp/toolchain.0.0")
+export SPLASH_NO_FULL_REBUILD=1
+run_builder update > /dev/null && fail "beta fails the first time"
+grep -q 'WARNING: The cross toolchain' "$t/log" || { cat "$t/log"; fail "warns about the toolchain"; }
+unset SPLASH_NO_FULL_REBUILD
+# as if it stopped before the toolchain part was passed
+sed -i 's/^BUILD_STEP=.*/BUILD_STEP=0/; s/^CHROOT_STEP=.*/CHROOT_STEP=0/' "$root/.build_state"
+touch "$root/opt/beta-go"
+run_builder recover || fail "recover of a forced update"
+[ "$(count inc-tool)" = 1 ] || fail "the toolchain part did not run"
+[ "$(count alpha)$(count beta)" = 23 ] || fail "only beta was rebuilt"
+[ "$(cat "$db/fp/toolchain.0.0")" = "$old_fp" ] || fail "the old toolchain record stays"
+ok "--no-full-rebuild goes on with the old toolchain, also after a recover"
+
+# ---- a power cut emptied the record of the toolchain ----------------------------
+: > "$db/fp/toolchain.0.0"
+make_pkg beta 4 'echo x >> /opt/beta.count'
+edition 2 alpha:1 beta:4 delta:1
+run_builder update || fail "update with an empty toolchain record"
+[ "$(count inc-tool)$(count alpha)$(count beta)" = 124 ] || fail "only beta was rebuilt"
+[ -s "$db/fp/toolchain.0.0" ] || fail "the empty record is written again"
+ok "an empty record is not a change and is repaired"
+
 # ---- the machine stopped right after setup_chroot ----------------------------------
 make_pkg owner 1 'chown root:root /opt/owner.count 2>/dev/null || [ ! -e /opt/owner.count ]; install -o root -g tty -m 644 /dev/null /opt/owned; [ -e /opt/go ]; echo x >> /opt/owner.count'
 cat > "$b/edition-sources.yml" <<EOT

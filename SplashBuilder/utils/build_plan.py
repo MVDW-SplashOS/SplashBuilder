@@ -19,11 +19,13 @@ ctime after the task). With that record an update only has to:
   * re-run the custom tasks after the first change (caches, users, configs:
     they are idempotent, recovery re-runs them too).
 
-A change to the toolchain part or to setup_chroot needs a full rebuild.
+A change to the toolchain part or to setup_chroot needs a full rebuild,
+unless --no-full-rebuild says to keep what is there. An empty record of one
+of them (a power cut emptied it) is not a change.
 
 Subcommands (all paths are host paths):
   plan      --mode fresh|update --edition E --sources DIR --db DIR --out PLAN
-            [--force KEY ...]  -> writes PLAN (+ PLAN.uninstall), prints it
+            [--force KEY ...] [--no-full-rebuild]  -> writes PLAN (+ PLAN.uninstall), prints it
             exit 0 = work to do, 3 = full rebuild needed, 4 = up to date
   uninstall --root R --db DIR --keys FILE
   owners    --db DIR --files FILE   -> compile keys owning these paths
@@ -166,13 +168,30 @@ def plan(args):
         new_keys = {t.key for t in real}
         tool_old = {k: v for k, v in old.items() if k.startswith("toolchain.")}
         tool_new = {t.key: t.fp for t in real if t.region == "toolchain"}
+        setup_new = {t.key: t.fp for t in real if t.kind == "setup_chroot"}
+        # The record is written after the task, so an empty one means that it
+        # ran and that a power cut emptied the file. core_build.sh writes it
+        # again when it skips the task.
+        for k, fp in {**tool_new, **setup_new}.items():
+            if old.get(k) == "":
+                print(f"The record of {k} is empty (the build machine stopped before it was on the disk): "
+                      "taken as unchanged.")
+                old[k] = fp
+                if k in tool_old:
+                    tool_old[k] = fp
+        changed = []
         if tool_old != tool_new:
-            print("The cross toolchain / temporary tools part changed: a full rebuild is needed.")
+            changed.append("The cross toolchain / temporary tools part")
+        if any(old.get(k) != fp for k, fp in setup_new.items()):
+            changed.append("setup_chroot")
+        for what in changed:
+            if args.no_full_rebuild:
+                print(f"WARNING: {what} changed; keeping the one from the last full build (--no-full-rebuild).")
+            else:
+                print(f"{what} changed: a full rebuild is needed.")
+        if changed and not args.no_full_rebuild:
+            print("To keep the old one and go on: sudo ./run.sh update --no-full-rebuild")
             return EXIT_FULL
-        for t in real:
-            if t.kind == "setup_chroot" and old.get(t.key) != t.fp:
-                print("setup_chroot changed: a full rebuild is needed.")
-                return EXIT_FULL
         force = set(args.force or [])
         files_dir = os.path.join(args.db, "files")
         removed = sorted(k for k in old
@@ -310,6 +329,7 @@ def main():
     p.add_argument("--db", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--force", nargs="*")
+    p.add_argument("--no-full-rebuild", action="store_true")
     u = sub.add_parser("uninstall")
     u.add_argument("--root", required=True)
     u.add_argument("--db", required=True)
