@@ -70,6 +70,11 @@ def file_md5(path):
     return h.hexdigest()
 
 
+# These compile a kernel module: another kernel means building them again,
+# or it starts without the module.
+KERNEL_MODULES = {"bcachefs_tools"}
+
+
 def canon(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
@@ -114,7 +119,10 @@ def tasks_of(edition, sources):
         tar = os.path.join(sources, f"{pkg}-{ver}.tar.xz")
         if tar not in tarball_md5:
             tarball_md5[tar] = file_md5(tar) if os.path.exists(tar) else "missing"
-        return md5(canon(data) + "|" + ver + "|" + tarball_md5[tar])
+        what = canon(data) + "|" + ver + "|" + tarball_md5[tar]
+        if pkg in KERNEL_MODULES:
+            what += "|linux-" + versions.get("linux", "")
+        return md5(what)
 
     tasks, occ = [], {}
     seen_chroot = False
