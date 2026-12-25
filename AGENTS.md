@@ -138,7 +138,8 @@ created or changed (`find / -xdev -cnewer <stamp>`, build dirs pruned) into
   version + md5 of `sources/<pkg>-<ver>.tar.xz` (the repacked tarball
   carries the BuildScripts manifest and scripts, so script changes count).
 - `core_build.sh update`: rebuilds compile tasks whose fingerprint changed
-  (or `SPLASH_UPDATE_FORCE` keys), uninstalls packages that left the
+  (or `SPLASH_UPDATE_FORCE` keys) or whose modules are only there for an older
+  Python (`PYTHON_MODULE` in the planner), uninstalls packages that left the
   edition (their files that no remaining task also wrote, never the
   `PROTECTED` system files; empty dirs after), drops records of custom
   tasks that no longer exist, and re-runs custom tasks that changed or come

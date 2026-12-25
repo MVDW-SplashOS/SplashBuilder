@@ -14,6 +14,8 @@ ctime after the task). With that record an update only has to:
   * rebuild compile tasks whose fingerprint changed (edition entry, package
     version, or the repacked source tarball, which carries the BuildScripts
     manifest + build scripts),
+  * rebuild compile tasks whose modules are only there for an older Python:
+    3.15 does not look in /usr/lib/python3.14,
   * uninstall packages that are no longer in the edition (their files that
     no remaining task also wrote),
   * re-run the custom tasks after the first change (caches, users, configs:
@@ -49,6 +51,11 @@ PROTECTED = {
     "/etc/fstab", "/etc/hosts", "/etc/os-release", "/etc/machine-id",
     "/etc/shells",
 }
+
+# Modules that only one version of Python (major + minor) loads. Not .pyc: any
+# task that uses a module can write those.
+PYTHON_MODULE = re.compile(
+    r"/lib/python(\d+)\.(\d+)/.*\.(?:py|so)$|\.cpython-(\d)(\d+)[^/]*\.so$")
 
 
 def md5(data):
@@ -153,12 +160,19 @@ def read_db(db):
     return fps
 
 
+def for_old_python(python, files):
+    """Whether a task installed Python modules, but none for this version."""
+    found = {tuple(g for g in m.groups() if g)
+             for m in map(PYTHON_MODULE.search, read_list(files)) if m}
+    return bool(found) and tuple(python.split(".")[:2]) not in found
+
+
 def plan(args):
     edition = load_edition(args.edition)
     tasks = tasks_of(edition, args.sources)
     real = [t for t in tasks if t.region != "section"]
     old = read_db(args.db) if args.mode == "update" else {}
-    removed, stale_custom = [], []
+    removed, stale_custom, old_python = [], [], set()
 
     if args.mode == "update":
         if not old:
@@ -194,6 +208,8 @@ def plan(args):
             return EXIT_FULL
         force = set(args.force or [])
         files_dir = os.path.join(args.db, "files")
+        python = next((str(p["version"]) for p in edition.get("packages") or []
+                       if p["package"] == "python"), None)
         removed = sorted(k for k in old
                          if k not in new_keys and not k.startswith(("toolchain.", "custom."))
                          and os.path.exists(os.path.join(files_dir, k)))
@@ -205,6 +221,9 @@ def plan(args):
                 t.action = "skip"
             elif t.kind == "compile":
                 t.action = "run" if (t.key in force or old.get(t.key) != t.fp) else "skip"
+                if t.action == "skip" and python and for_old_python(python, os.path.join(files_dir, t.key)):
+                    old_python.add(t.key)
+                    t.action = "run"
                 if t.action == "run" and first_change is None:
                     first_change = i
         for i, t in enumerate(real):
@@ -240,6 +259,8 @@ def plan(args):
           f"{len(removed)} packages to uninstall, {len(real) - len(runs)} tasks unchanged.")
     for t in rebuild:
         why = "forced" if t.key in set(args.force or []) else ("new" if t.key not in old else "changed")
+        if t.key in old_python:
+            why = "for the new python"
         print(f"  rebuild    {t.label} [{why}]")
     for k in removed:
         print(f"  uninstall  {k.rsplit('.', 2)[0]} (mode {k.rsplit('.', 2)[1]})")

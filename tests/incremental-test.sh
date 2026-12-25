@@ -129,6 +129,22 @@ ok "an unchanged edition is up to date"
 [ "$(count alpha)$(count beta)$(count inc-custom)" = 223 ] || fail "only alpha (+ customs) rebuilt"
 ok "a forced key is rebuilt"
 
+# ---- a new Python: modules of the old one are rebuilt -----------------------------
+mod='v=$(cat /opt/pyver); mkdir -p /usr/lib/python$v/site-packages; echo > /usr/lib/python$v/site-packages/pymod.py; echo x >> /opt/pymod.count'
+make_pkg python 9.1.0 'mkdir -p /usr/lib/python9.1; echo > /usr/lib/python9.1/os.py; echo 9.1 > /opt/pyver'
+make_pkg pymod 1 "$mod"
+edition 1 alpha:1 beta:2 delta:1 python:9.1.0 pymod:1
+run_builder update || fail "update that adds python"
+make_pkg python 9.2.0 'mkdir -p /usr/lib/python9.2; echo > /usr/lib/python9.2/os.py; echo 9.2 > /opt/pyver'
+edition 1 alpha:1 beta:2 delta:1 python:9.2.0 pymod:1
+run_builder update || fail "update to a new python"
+grep -q 'rebuild    pymod (mode 1) \[for the new python\]' "$t/log" || { cat "$t/log"; fail "the plan names pymod"; }
+[ -e "$root/usr/lib/python9.2/site-packages/pymod.py" ] || fail "pymod is there for the new python"
+[ "$(count pymod)$(count alpha)" = 22 ] || fail "only the module was rebuilt with python"
+(cd "$b" && splash_partition_root=$root bash -c 'source ./SplashBuilder/core_build.sh update; echo "result=$update_result"') > "$t/log" 2>&1
+grep -q 'result=up_to_date' "$t/log" || { cat "$t/log"; fail "up to date after the new python"; }
+ok "a new python rebuilds the packages with modules for the old one"
+
 # ---- toolchain change -----------------------------------------------------------
 edition 2 alpha:1 beta:2 delta:1
 if (cd "$b" && splash_partition_root=$root bash ./SplashBuilder/core_build.sh update) > "$t/log" 2>&1; then
